@@ -12,6 +12,7 @@ namespace game_library {
 struct Game {
     uint64_t titleId = 0;
     std::string name, path, icon;
+    std::string file;  // homebrew only: the .wuhb/.rpx, relative to the SD card
     bool usb = false;
     bool wii = false;
     bool gamepad = false;

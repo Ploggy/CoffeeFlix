@@ -27,6 +27,7 @@
 #include <nn/acp/title.h>
 #include <nn/cmpt/cmpt.h>
 #include <sysapp/launch.h>
+#include <rpxloader/rpxloader.h>
 extern "C" int32_t CMPTAcctSetDrcCtrlEnabled(int32_t enabled);
 #endif
 
@@ -276,6 +277,18 @@ Result scan(const std::shared_ptr<Progress>& progress, bool full) {
 
 void launch(const Game& game, int option, bool by_path) {
 #ifdef __WIIU__
+    if (!game.file.empty()) {
+        log_message(LOG_OK, "Games", "Launching homebrew \"%s\"", game.file.c_str());
+        trail::step("game: launching homebrew");
+        dev_log::flush_now();
+        RPXLoaderStatus status = RPXLoader_InitLibrary();
+        if (status == RPX_LOADER_RESULT_SUCCESS) status = RPXLoader_LaunchHomebrew(game.file.c_str());
+        if (status != RPX_LOADER_RESULT_SUCCESS) {
+            log_message(LOG_OK, "Games", "Homebrew did not start: %s", RPXLoader_GetStatusStr(status));
+            ui::toast(tr("Could not start this homebrew"), ic::ERROR_OUTLINE);
+        }
+        return;
+    }
     log_message(LOG_OK, "Games", "Launching %016llX \"%s\" (%s, mode %d, %s, path \"%s\")", (unsigned long long)game.titleId,
                 game.name.c_str(), game.wii ? "Wii VC" : "Wii U", option, by_path ? "by its path" : "by its title id", game.path.c_str());
     trail::step("game: launching %016llX", (unsigned long long)game.titleId);

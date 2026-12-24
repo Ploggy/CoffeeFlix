@@ -15,7 +15,7 @@ DEPS="$ROOT/deps"
 JOBS="${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"
 HOST=0
 [ "${1:-}" = "--host" ] && { HOST=1; shift; }
-ONLY="${*:-ffmpeg libsmb2 sdl2 libmocha}"
+ONLY="${*:-ffmpeg libsmb2 sdl2 libmocha librpxloader}"
 
 if [ $HOST = 1 ]; then
     PREFIX="$DEPS/host"
@@ -41,6 +41,10 @@ SDL2_REV="a8f1e43a4a9d70cbae397433e1a3dd40113679aa"
 # the system's file server, with the Mocha payload that Aroma runs on. For a USB DVD drive the system keeps for itself.
 LIBMOCHA_REPO="https://github.com/wiiu-env/libmocha.git"
 LIBMOCHA_REV="50fefdf8307a875c63bdbdcf6c973779d4ddac92"
+
+# librpxloader (wiiu-env's): asks Aroma to start a .wuhb/.rpx from the SD card, for the Games section.
+LIBRPXLOADER_REPO="https://github.com/wiiu-env/librpxloader.git"
+LIBRPXLOADER_REV="7b055f15f2c0e31af5b0a4ceda44ecb1ec39cc34"
 
 mkdir -p "$DEPS/src" "$PREFIX"
 
@@ -197,8 +201,22 @@ build_libmocha() {
     touch "$stamp"
 }
 
+build_librpxloader() {
+    [ $HOST = 1 ] && { echo "librpxloader: Wii U only"; return; }
+    local stamp="$(stamp_for librpxloader "$LIBRPXLOADER_REV")"
+    [ -f "$stamp" ] && { echo "librpxloader: up to date"; return; }
+    fetch librpxloader "$LIBRPXLOADER_REPO" "$LIBRPXLOADER_REV"
+    git -C "$DEPS/src/librpxloader" clean -fdxq
+    make -C "$DEPS/src/librpxloader" -j"$JOBS"
+    mkdir -p "$PREFIX/lib" "$PREFIX/include"
+    cp -r "$DEPS/src/librpxloader/lib/." "$PREFIX/lib/"
+    cp -r "$DEPS/src/librpxloader/include/." "$PREFIX/include/"
+    rm -f "$PREFIX"/.librpxloader-*
+    touch "$stamp"
+}
+
 for lib in $ONLY; do
-    declare -F "build_$lib" >/dev/null || { echo "Unknown library: $lib (ffmpeg, libsmb2, sdl2, libmocha)" >&2; exit 1; }
+    declare -F "build_$lib" >/dev/null || { echo "Unknown library: $lib (ffmpeg, libsmb2, sdl2, libmocha, librpxloader)" >&2; exit 1; }
 done
 for lib in $ONLY; do "build_$lib"; done
 echo "Dependencies installed to $PREFIX"
