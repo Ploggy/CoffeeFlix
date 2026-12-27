@@ -42,6 +42,8 @@ struct Play {
     Key key;
     int option = 1;
     int64_t timestamp = 0;
+    // Homebrew is not in the cache of installed games, so its entry carries what Home needs.
+    std::string file, name, icon;
 };
 
 std::mutex gMutex;
@@ -107,6 +109,10 @@ void LoadLocked() {
             play.option = static_cast<int>(json::num(item, {"option"}, 1));
             if (play.option < 0 || play.option > 3) play.option = 1;
             play.timestamp = json::num(item, {"time"});
+            play.file = json::str(item, {"file"});
+            play.name = json::str(item, {"name"});
+            play.icon = json::str(item, {"icon"});
+            if (play.file.size() > 1024 || play.name.size() > 512 || play.icon.size() > 1024) continue;
             gPlays.push_back(play);
         }
         break;
@@ -136,6 +142,11 @@ void SaveLocked() {
         json_object_set_new(entry, "usb", json_boolean(play.key.second));
         json_object_set_new(entry, "option", json_integer(play.option));
         json_object_set_new(entry, "time", json_integer(play.timestamp));
+        if (!play.file.empty()) {
+            json_object_set_new(entry, "file", json_string(play.file.c_str()));
+            json_object_set_new(entry, "name", json_string(play.name.c_str()));
+            json_object_set_new(entry, "icon", json_string(play.icon.c_str()));
+        }
         json_array_append_new(recent, entry);
     }
     json_object_set_new(root, "recent", recent);
@@ -151,10 +162,16 @@ void Record(const Game& game, int option) {
     std::lock_guard<std::mutex> lock(gMutex);
     LoadLocked();
     Key key = GameKey(game);
-    gPlays.erase(std::remove_if(gPlays.begin(), gPlays.end(), [key](const Play& p) {
-        return p.key == key;
+    gPlays.erase(std::remove_if(gPlays.begin(), gPlays.end(), [key, &game](const Play& p) {
+        return p.key == key && p.file == game.file;
     }), gPlays.end());
-    gPlays.insert(gPlays.begin(), Play{key, option, static_cast<int64_t>(time(nullptr))});
+    Play play{key, option, static_cast<int64_t>(time(nullptr)), {}, {}, {}};
+    if (!game.file.empty()) {
+        play.file = game.file;
+        play.name = game.name;
+        play.icon = game.icon;
+    }
+    gPlays.insert(gPlays.begin(), std::move(play));
     if (gPlays.size() > 24) gPlays.resize(24);
     SaveLocked();
 }
@@ -178,6 +195,18 @@ std::vector<Recent> recent(size_t max) {
     LoadLocked();
     std::vector<Recent> out;
     for (const Play& play : gPlays) {
+        if (!play.file.empty()) {
+            // Left out once the file is gone from the card.
+            struct stat st{};
+            if (stat(("/vol/external01/" + play.file).c_str(), &st) != 0) continue;
+            Game game;
+            game.file = play.file;
+            game.name = play.name;
+            game.icon = play.icon;
+            out.push_back(Recent{std::move(game), play.option});
+            if (out.size() == max) break;
+            continue;
+        }
         auto it = std::find_if(gGames.begin(), gGames.end(), [&](const Game& game) {
             return GameKey(game) == play.key;
         });
@@ -293,6 +322,8 @@ void launch(const Game& game, int option, bool by_path) {
         if (status != RPX_LOADER_RESULT_SUCCESS) {
             log_message(LOG_OK, "Games", "Homebrew did not start: %s", RPXLoader_GetStatusStr(status));
             ui::toast(tr("Could not start this homebrew"), ic::ERROR_OUTLINE);
+        } else {
+            Record(game, option);
         }
         return;
     }

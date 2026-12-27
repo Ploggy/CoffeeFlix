@@ -479,7 +479,7 @@ private:
                 item.icon = ic::GAMEPAD;
                 item.service = "Games";
                 item.title = played.game.name;
-                item.subtitle = played.game.wii ? "Wii VC" : "Wii U";
+                item.subtitle = !played.game.file.empty() ? "Homebrew" : played.game.wii ? "Wii VC" : "Wii U";
                 item.image = played.game.icon;
                 item.hero = game_library::boot_tv_image(played.game);
                 item.open = [played] { game_library::launch(played.game, played.option); };
