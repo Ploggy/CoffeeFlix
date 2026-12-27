@@ -4,6 +4,9 @@
 #include <charconv>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <malloc.h>
+#include <memory>
 #include <ctime>
 #include <map>
 #include <mutex>
@@ -199,16 +202,20 @@ Result scan(const std::shared_ptr<Progress>& progress, bool full) {
     std::set<Key> seen;
     for (int disk = 0; disk < 2; ++disk) {
         progress->phase.store(disk + 1);
-        std::vector<MCPTitleListType> list(capacity);
+        // The system writes into this from outside the app's CPU: it needs its own cache lines.
+        const size_t bytes = (capacity * sizeof(MCPTitleListType) + 0x3F) & ~static_cast<size_t>(0x3F);
+        std::unique_ptr<MCPTitleListType, void (*)(void*)> list(static_cast<MCPTitleListType*>(memalign(0x40, bytes)), std::free);
+        if (!list) continue;
+        std::memset(list.get(), 0, bytes);
         uint32_t returned = 0;
         const MCPDeviceType device = disk ? MCP_DEVICE_TYPE_USB : MCP_DEVICE_TYPE_MLC;
-        if (MCP_TitleListByDeviceType(handle, device, &returned, list.data(),
-                static_cast<uint32_t>(list.size() * sizeof(MCPTitleListType))) != 0) continue;
+        if (MCP_TitleListByDeviceType(handle, device, &returned, list.get(),
+                static_cast<uint32_t>(capacity * sizeof(MCPTitleListType))) != 0) continue;
         if (returned > capacity) continue;
         scanned[disk] = true;
         for (uint32_t i = 0; i < returned; ++i) {
             progress->checked.fetch_add(1);
-            const auto& item = list[i];
+            const auto& item = list.get()[i];
             const bool wii = item.appType == MCP_APP_TYPE_GAME_WII || (item.titleId >> 32) == 0x00050002;
             if (!wii && item.appType != MCP_APP_TYPE_GAME) continue;
             const Key key{item.titleId, disk != 0};
@@ -232,7 +239,7 @@ Result scan(const std::shared_ptr<Progress>& progress, bool full) {
                 if (name.empty()) name = Field(meta.shortname_en, sizeof(meta.shortname_en));
                 if (!name.empty()) game.name = std::move(name);
             }
-            char directory[1024] = {};
+            alignas(0x40) char directory[1024] = {};
             if (ACPGetTitleMetaDirByDevice(item.titleId, directory, sizeof(directory),
                     disk ? ACP_DEVICE_TYPE_USB : ACP_DEVICE_TYPE_MLC) == 0 && directory[0]) {
                 game.icon = std::string(directory) + "/iconTex.tga";
